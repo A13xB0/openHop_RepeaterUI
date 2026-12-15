@@ -633,7 +633,17 @@
     "type_number": "Zahl",
     "type_boolean": "Boolescher Wert",
     "type_channel_hashes": "Kanal-Hashes",
-    "type_pubkeys": "Öffentliche Schlüssel"
+    "type_pubkeys": "Öffentliche Schlüssel",
+    "heardOnRadio": "Empfangen auf Funkmodul",
+    "lastHop": "Letzter Hop",
+    "lastHopHint": "Der Repeater, der uns dieses Paket weitergegeben hat (nur Flood-Pakete). Passt auf 1-, 2- oder 3-Byte-Pfad-Hashes. Bei 1-Byte-Hashes kann C0 jeder von 256 Repeatern sein.",
+    "lastHopValueIsRequired": "Letzter Hop braucht eine Repeater-ID oder ein Präfix.",
+    "invalidLastHopValue": "Ungültige Repeater-ID \"{p0}\": Hex mit 1 bis 32 Bytes verwenden (z. B. C0FFEE).",
+    "repeatOn": "Wiederholen auf",
+    "repeatOnHelp": "Welche Funkmodule ein Paket senden, das diese Regel erlaubt.",
+    "repeatOnFallback": "Keines ankreuzen, um das normale Multi-Radio-Routing des Knotens zu nutzen. Die Duty-Cycle-Grenzen gelten weiter für jedes Funkmodul.",
+    "repeatOnUnknownRadios": "Dieser Knoten hat kein Funkmodul namens {p0}. Die Regel überspringt es.",
+    "removeRadio": "{p0} entfernen"
   },
   "RadioFrontendSettings": {
     "femRxGainLna": "FEM-RX-Verstärkung (LNA)",
