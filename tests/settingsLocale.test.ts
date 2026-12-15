@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import { createPinia, setActivePinia } from 'pinia';
 import PolicyEngineSettings from '@/components/configuration/PolicyEngineSettings.vue';
 import SensorManagerSettings from '@/components/configuration/SensorManagerSettings.vue';
 import RadioFrontendSettings from '@/components/configuration/RadioFrontendSettings.vue';
@@ -171,8 +172,10 @@ describe('settings locale changes', () => {
         groups: { channel_hashes: [], pubkeys: [] },
       },
     });
+    const pinia = createPinia();
+    setActivePinia(pinia);
     const wrapper = mount(PolicyEngineSettings, {
-      global: { stubs: { UnsavedChangesModal: true, Spinner: true } },
+      global: { plugins: [pinia], stubs: { UnsavedChangesModal: true, Spinner: true } },
     });
     await flushPromises();
     await wrapper

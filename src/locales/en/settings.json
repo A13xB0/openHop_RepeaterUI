@@ -633,7 +633,17 @@
     "type_number": "number",
     "type_boolean": "boolean",
     "type_channel_hashes": "channel_hashes",
-    "type_pubkeys": "pubkeys"
+    "type_pubkeys": "pubkeys",
+    "heardOnRadio": "Heard on radio",
+    "lastHop": "Last hop",
+    "lastHopHint": "The repeater that passed this packet on to us (flood packets only). Matches 1-, 2- or 3-byte path hashes. On 1-byte hashes, C0 could be any of 256 repeaters.",
+    "lastHopValueIsRequired": "Last hop needs a repeater ID or prefix.",
+    "invalidLastHopValue": "Invalid repeater ID \"{p0}\": use hex, 1 to 32 bytes (e.g. C0FFEE).",
+    "repeatOn": "Repeat on",
+    "repeatOnHelp": "Which radios send a packet this rule allows.",
+    "repeatOnFallback": "Tick none to use the node's normal multi-radio routing. Duty-cycle limits still apply to each radio.",
+    "repeatOnUnknownRadios": "This node has no radio called {p0}. The rule skips it.",
+    "removeRadio": "Remove {p0}"
   },
   "RadioFrontendSettings": {
     "femRxGainLna": "FEM RX Gain (LNA)",
