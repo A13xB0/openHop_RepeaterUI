@@ -13,6 +13,8 @@ import type {
 import Spinner from '@/components/ui/Spinner.vue';
 import UnsavedChangesModal from '@/components/ui/UnsavedChangesModal.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
+import { useMultiRadioConfig } from '@/composables/useMultiRadioConfig';
+import { formatFrequency } from '@/composables/useRadioProfiles';
 
 const { t } = useI18n();
 
@@ -71,6 +73,12 @@ interface UiRule {
   matchMode: RuleMatchMode;
   conditions: UiCondition[];
   action: PolicyAction;
+  txRadios: string[];
+}
+
+interface RadioChoice {
+  id: string;
+  detail: string;
 }
 
 const loading = ref(false);
@@ -81,6 +89,17 @@ const error = useUiMessageRef(t, null);
 let messageClearTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeView = ref<'policy' | 'objects'>('policy');
+
+const { radios: nodeRadios } = useMultiRadioConfig();
+
+const radioChoices = computed<RadioChoice[]>(() =>
+  nodeRadios.value.map((entry) => {
+    const air = (entry.radio ?? {}) as Record<string, unknown>;
+    const freq = formatFrequency(air.frequency == null ? null : Number(air.frequency));
+    const type = entry.radio_type ? String(entry.radio_type) : '';
+    return { id: entry.id, detail: [type, freq].filter(Boolean).join(' · ') };
+  }),
+);
 
 const policyEngine = ref<PolicyEngineConfig>({
   enabled: false,
@@ -200,6 +219,33 @@ const fieldDefinitions = computed<FieldDefinition[]>(() => [
     label: t('settings.PolicyEngineSettings.mode'),
     valueTypes: ['string'],
     operators: ['equals', 'not_equals', 'in'],
+  },
+  {
+    value: 'rx_radio_id',
+    label: t('settings.PolicyEngineSettings.heardOnRadio'),
+    valueTypes: ['string'],
+    operators: ['equals', 'not_equals'],
+  },
+  {
+    value: 'last_hop',
+    label: t('settings.PolicyEngineSettings.lastHop'),
+    valueTypes: ['string'],
+    operators: ['starts_with', 'not_equals', 'in'],
+    groupKinds: ['pubkeys'],
+  },
+  {
+    value: 'next_hop',
+    label: t('settings.PolicyEngineSettings.nextHop'),
+    valueTypes: ['string'],
+    operators: ['starts_with', 'not_equals', 'in'],
+    groupKinds: ['pubkeys'],
+  },
+  {
+    value: 'recipient',
+    label: t('settings.PolicyEngineSettings.recipient'),
+    valueTypes: ['string'],
+    operators: ['starts_with', 'not_equals', 'in'],
+    groupKinds: ['pubkeys'],
   },
   {
     value: 'local_transmission',
@@ -399,6 +445,10 @@ const fieldMessageKeys: Record<string, string> = {
   "hop_count": "settings.PolicyEngineSettings.hopCount",
   "mode": "settings.PolicyEngineSettings.mode",
   "local_transmission": "settings.PolicyEngineSettings.localTransmission",
+  "rx_radio_id": "settings.PolicyEngineSettings.heardOnRadio",
+  "last_hop": "settings.PolicyEngineSettings.lastHop",
+  "next_hop": "settings.PolicyEngineSettings.nextHop",
+  "recipient": "settings.PolicyEngineSettings.recipient",
   "path_hashes": "settings.PolicyEngineSettings.pathHashes",
   "channel_hash": "settings.PolicyEngineSettings.channelHash",
   "channel_decryptable": "settings.PolicyEngineSettings.channelDecryptable",
@@ -459,6 +509,11 @@ function getLiteralLookupOptions(condition: UiCondition): LookupOption[] {
 
   // Field-specific lookups
   switch (condition.field) {
+    case 'rx_radio_id':
+      return radioChoices.value.map((r) => ({
+        label: r.detail ? `${r.id} · ${r.detail}` : r.id,
+        value: r.id,
+      }));
     case 'mode':
       return [
         { label: t('settings.PolicyEngineSettings.forward'), value: 'forward' },
@@ -509,6 +564,27 @@ function isPathHashesField(field: string): boolean {
 
 function isChannelHashField(field: string): boolean {
   return field === 'channel_hash';
+}
+
+const NODE_FIELD_HINTS: Record<string, string> = {
+  last_hop: 'settings.PolicyEngineSettings.lastHopHint',
+  next_hop: 'settings.PolicyEngineSettings.nextHopHint',
+  recipient: 'settings.PolicyEngineSettings.recipientHint',
+};
+
+function isNodeField(field: string): boolean {
+  return field in NODE_FIELD_HINTS;
+}
+
+function normalizeNodeIdToken(value: string): string {
+  const hex = value.trim().replace(/^0x/i, '');
+  if (!hex) {
+    throw new UiMessageError(uiMessage('settings.PolicyEngineSettings.lastHopValueIsRequired'));
+  }
+  if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length % 2 !== 0 || hex.length > 64) {
+    throw new UiMessageError(uiMessage('settings.PolicyEngineSettings.invalidLastHopValue', { p0: value }));
+  }
+  return hex.toUpperCase();
 }
 
 function normalizeChannelHashToken(value: string): string {
@@ -600,6 +676,9 @@ function stringifyConditionValue(field: string, value: unknown): string {
   if (isPathHashesField(field) && Array.isArray(value)) {
     return value.map((item) => normalizePathHashToken(String(item))).join('\n');
   }
+  if (isNodeField(field) && Array.isArray(value)) {
+    return value.map((item) => String(item)).join(', ');
+  }
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -623,6 +702,21 @@ function parseConditionLiteralValue(condition: UiCondition): string | number | b
     return normalizeChannelHashToken(trimmed);
   }
 
+  if (isNodeField(condition.field)) {
+    if (condition.op === 'in') {
+      const ids = trimmed
+        .split(/[\s,]+/)
+        .map((token) => token.trim())
+        .filter(Boolean)
+        .map(normalizeNodeIdToken);
+      if (!ids.length) {
+        throw new UiMessageError(uiMessage('settings.PolicyEngineSettings.lastHopValueIsRequired'));
+      }
+      return ids;
+    }
+    return normalizeNodeIdToken(trimmed);
+  }
+
   return parseLiteralValue(trimmed, condition.valueType);
 }
 
@@ -635,6 +729,9 @@ function getLiteralPlaceholder(condition: UiCondition): string {
   }
   if (isChannelHashField(condition.field)) {
     return t('settings.PolicyEngineSettings.label1ByteChannelHash0x11OrFullChannel');
+  }
+  if (isNodeField(condition.field)) {
+    return condition.op === 'in' ? 'C0FFEE, AB12' : 'C0FFEE';
   }
   return condition.valueType === 'boolean' ? 'true/false' : 'value';
 }
@@ -685,6 +782,7 @@ function makeRule(id: number): UiRule {
     matchMode: 'all',
     conditions: [makeCondition(1)],
     action: 'drop',
+    txRadios: [],
   };
 }
 
@@ -802,6 +900,7 @@ function ruleToUi(raw: Record<string, unknown>, index: number): UiRule {
   const action = actionOptions.value.some((a) => a.value === actionRaw)
     ? (actionRaw as PolicyAction)
     : 'allow';
+  const txRadios = Array.isArray(thenBlock.tx_radios) ? thenBlock.tx_radios.map(String) : [];
 
   return {
     id: Number(raw.id ?? index + 1),
@@ -810,6 +909,7 @@ function ruleToUi(raw: Record<string, unknown>, index: number): UiRule {
     matchMode: mode,
     conditions,
     action,
+    txRadios,
   };
 }
 
@@ -842,6 +942,7 @@ function uiToRule(rule: UiRule, index: number): Record<string, unknown> {
     },
     then: {
       action: rule.action,
+      ...(rule.action !== 'drop' && rule.txRadios.length ? { tx_radios: [...rule.txRadios] } : {}),
     },
   };
 }
@@ -902,6 +1003,22 @@ function actionBadgeClasses(action: PolicyAction): string {
     return 'border-accent-amber/opacity-medium bg-accent-amber/opacity-light text-accent-amber';
   }
   return 'border-accent-green/opacity-medium bg-accent-green/opacity-light text-accent-green';
+}
+
+function toggleDraftTxRadio(id: string) {
+  if (!ruleDraft.value) return;
+  const picked = ruleDraft.value.txRadios;
+  ruleDraft.value.txRadios = picked.includes(id) ? picked.filter((rid) => rid !== id) : [...picked, id];
+}
+
+function unknownTxRadios(rule: UiRule): string[] {
+  const known = new Set(radioChoices.value.map((r) => r.id));
+  return rule.txRadios.filter((id) => !known.has(id));
+}
+
+function showRepeatOn(rule: UiRule): boolean {
+  if (rule.action === 'drop') return false;
+  return radioChoices.value.length >= 2 || rule.txRadios.length > 0;
 }
 
 function openAddRuleModal() {
@@ -1492,6 +1609,19 @@ onMounted(loadPolicy);
                       >
                         {{ actionLabel(rule.action) }}
                       </span>
+                      <span
+                        v-if="rule.action !== 'drop' && rule.txRadios.length"
+                        class="mt-1 flex flex-wrap items-center gap-1 text-xs"
+                        data-testid="rule-tx-radios"
+                        :title="t('settings.PolicyEngineSettings.repeatOn')"
+                      >
+                        <span class="text-content-muted" aria-hidden="true">→</span>
+                        <span
+                          v-for="rid in rule.txRadios"
+                          :key="rid"
+                          class="rounded-full border border-primary/opacity-heavy px-2 py-0.5 font-mono text-content-primary"
+                        >{{ rid }}</span>
+                      </span>
                     </td>
                     <td class="px-3 py-3 text-right">
                       <div class="inline-flex flex-wrap items-center justify-end gap-1">
@@ -1861,6 +1991,9 @@ onMounted(loadPolicy);
                       <p v-if="isPathHashesField(cond.field)" class="text-[11px] text-content-muted">
                         {{ t('settings.PolicyEngineSettings.useHexOnlyAllHashesInOneCondition') }}
                       </p>
+                      <p v-if="isNodeField(cond.field)" class="text-[11px] text-content-muted" data-testid="node-hint">
+                        {{ t(NODE_FIELD_HINTS[cond.field]) }}
+                      </p>
                     </div>
                   </td>
                   <td class="px-2 py-2 min-w-[110px]">
@@ -1906,6 +2039,47 @@ onMounted(loadPolicy);
             </table>
           </div>
         </div>
+
+        <fieldset
+          v-if="showRepeatOn(ruleDraft)"
+          class="space-y-2 rounded-lg border border-primary/opacity-medium bg-primary/opacity-light p-3"
+          data-testid="repeat-on"
+        >
+          <legend class="px-1 text-sm font-semibold text-content-primary">{{ t('settings.PolicyEngineSettings.repeatOn') }}</legend>
+          <p class="text-xs text-content-secondary">{{ t('settings.PolicyEngineSettings.repeatOnHelp') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <label
+              v-for="radio in radioChoices"
+              :key="radio.id"
+              class="flex min-h-11 min-w-[220px] cursor-pointer items-center gap-3 rounded-lg border px-3 py-2"
+              :class="ruleDraft.txRadios.includes(radio.id)
+                ? 'border-primary bg-primary/opacity-light'
+                : 'border-stroke-subtle dark:border-stroke/opacity-medium'"
+            >
+              <input
+                type="checkbox"
+                :checked="ruleDraft.txRadios.includes(radio.id)"
+                :data-testid="`repeat-on-${radio.id}`"
+                @change="toggleDraftTxRadio(radio.id)"
+              />
+              <span class="flex flex-col">
+                <span class="font-mono text-sm font-semibold text-content-primary">{{ radio.id }}</span>
+                <span v-if="radio.detail" class="text-[11px] text-content-muted">{{ radio.detail }}</span>
+              </span>
+            </label>
+          </div>
+          <p v-if="unknownTxRadios(ruleDraft).length" class="text-xs text-accent-amber" data-testid="repeat-on-unknown">
+            {{ t('settings.PolicyEngineSettings.repeatOnUnknownRadios', { p0: unknownTxRadios(ruleDraft).join(', ') }) }}
+            <button
+              v-for="rid in unknownTxRadios(ruleDraft)"
+              :key="rid"
+              type="button"
+              class="ml-1 underline"
+              @click="toggleDraftTxRadio(rid)"
+            >{{ t('settings.PolicyEngineSettings.removeRadio', { p0: rid }) }}</button>
+          </p>
+          <p class="text-[11px] text-content-muted">{{ t('settings.PolicyEngineSettings.repeatOnFallback') }}</p>
+        </fieldset>
 
         <div class="flex flex-wrap justify-end gap-2 ui-dialog-actions">
           <button class="min-h-11 min-w-11 max-w-full cfg-btn-secondary" @click="closeRuleModal">{{ t('settings.PolicyEngineSettings.cancel') }}</button>
